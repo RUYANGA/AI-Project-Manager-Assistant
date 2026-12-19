@@ -1,0 +1,99 @@
+# Code-quality gate. Setup once:   make install-hooks   (or: pre-commit install)
+# Run on everything:               make check           (or: pre-commit run --all-files)
+# Update hook versions:            pre-commit autoupdate
+#
+# On every commit:  file hygiene, secret scanning, Ruff (lint + format), mypy,
+#                   no AI-assistant files and no AI attribution in the commit message.
+# On every push:    the full test suite.
+
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+default_stages: [pre-commit]
+fail_fast: false
+exclude: ^(\.venv/|htmlcov/)
+
+repos:
+  # ---------------------------------------------------------------- file hygiene
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-added-large-files
+        args: [--maxkb=500]
+      - id: debug-statements          # forgotten breakpoint() / pdb
+      - id: detect-private-key
+      - id: check-docstring-first
+      - id: name-tests-test
+        args: [--pytest-test-first]
+        exclude: ^tests/(conftest|__init__)\.py$
+
+  # ---------------------------------------------------------------- secrets
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks                  # blocks API keys, passwords, tokens in commits
+
+  # ---------------------------------------------------------------- lint + format (flake8, isort, black, bandit...)
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff
+        name: ruff (lint, flake8 rules, isort, bandit)
+        args: [--fix, --exit-non-zero-on-fix]
+      - id: ruff-format
+        name: ruff (format)
+
+  # ---------------------------------------------------------------- static typing
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v2.5.0
+    hooks:
+      - id: mypy
+        args: [--config-file=pyproject.toml]
+        files: ^(src|scripts|tests)/
+        additional_dependencies:
+          - fastapi>=0.115
+          - pydantic>=2.7
+          - pydantic-settings>=2.4
+          - sqlalchemy>=2.0
+          - openai>=1.40
+          - pyjwt>=2.8
+          - pwdlib[argon2]>=0.2
+          - email-validator>=2.1
+          - psycopg[binary]>=3.2
+          - pytest>=8
+          - httpx>=0.27
+
+  # ---------------------------------------------------------------- authorship policy
+  # Commits are authored by people only: no AI co-author or "generated with" lines,
+  # and no AI-assistant settings folders in the repository.
+  - repo: local
+    hooks:
+      - id: no-ai-attribution
+        name: commit message has no AI co-author / attribution
+        language: pygrep
+        entry: '(?i)(co-authored-by:.*(claude|anthropic|openai|chatgpt|copilot|gemini)|generated (with|by) .*(claude|chatgpt|copilot|gemini)|noreply@anthropic\.com|claude\.(ai|com))'
+        args: [--multiline]
+        stages: [commit-msg]
+      - id: no-ai-assistant-files
+        name: no .claude/ files committed
+        language: fail
+        entry: "AI-assistant settings must not be committed (they are in .gitignore):"
+        files: '(^|/)(\.claude/|CLAUDE\.local\.md$)'
+
+  # ---------------------------------------------------------------- tests (on push only: they take ~30 s)
+  - repo: local
+    hooks:
+      - id: pytest
+        name: pytest (full suite)
+        entry: sh -c 'if [ -x .venv/bin/python ]; then .venv/bin/python -m pytest -q; else python -m pytest -q; fi'
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
