@@ -1,0 +1,30 @@
+# Runs the API with its own PostgreSQL:  docker compose up --build
+# Settings (GROQ_API_KEY, JWT_SECRET_KEY, SMTP_*...) are read from .env.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-apm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-apm_password}
+      POSTGRES_DB: ${POSTGRES_DB:-ai_project_manager}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-apm}:${POSTGRES_PASSWORD:-apm_password}@db:5432/${POSTGRES_DB:-ai_project_manager}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
