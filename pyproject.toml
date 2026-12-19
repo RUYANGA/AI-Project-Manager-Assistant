@@ -1,0 +1,107 @@
+[project]
+name = "ai-project-manager-assistant"
+version = "1.0.0"
+description = "FastAPI project manager assistant using LLM tool calling over a real database."
+requires-python = ">=3.11"
+
+# ---------------------------------------------------------------- pytest
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "\\.\\.\\.$", "raise NotImplementedError"]
+
+# ---------------------------------------------------------------- ruff (lint + format)
+# Ruff implements flake8 and its common plugins (bugbear, bandit, comprehensions, ...),
+# isort and black-compatible formatting in one fast tool.
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = [".venv", "htmlcov"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle (flake8)
+    "F",        # pyflakes (flake8)
+    "C90",      # mccabe complexity (flake8)
+    "I",        # isort
+    "N",        # pep8-naming
+    "UP",       # pyupgrade: modern Python syntax
+    "B",        # flake8-bugbear: likely bugs
+    "S",        # flake8-bandit: security
+    "C4",       # flake8-comprehensions
+    "SIM",      # flake8-simplify
+    "PT",       # flake8-pytest-style
+    "T20",      # flake8-print: no stray print()
+    "RET",      # flake8-return
+    "PIE",      # flake8-pie
+    "LOG",      # flake8-logging
+    "G",        # flake8-logging-format
+    "DTZ",      # flake8-datetimez: no naive datetimes
+    "ASYNC",    # flake8-async
+    "RUF",      # ruff-specific rules
+]
+ignore = [
+    "B008",     # FastAPI's Depends()/Query() in defaults is the intended pattern
+    "RUF012",   # SQLAlchemy/Pydantic class attributes are not mutable defaults
+    "RET504",   # "unnecessary assignment before return" hurts readability here
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",     # assert is how pytest works
+    "S105", "S106",  # hard-coded test passwords are fine
+    "S311",     # non-crypto random is fine in tests
+    "PT011",    # broad pytest.raises is acceptable
+    "PT018",    # compound asserts keep related checks together
+    "C901",
+]
+"tests/conftest.py" = ["E402"]  # test settings must be pinned before the app is imported
+"scripts/**" = ["T20"]  # CLI scripts print to the terminal
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.isort]
+known-first-party = ["src", "tests", "scripts"]
+
+[tool.ruff.format]
+quote-style = "double"
+docstring-code-format = true
+
+# ---------------------------------------------------------------- mypy (static typing)
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+strict = true
+warn_unreachable = true
+pretty = true
+show_error_codes = true
+exclude = ["^\\.venv/", "^build/"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[[tool.mypy.overrides]]
+# Tests use fakes and fixtures; type them loosely.
+module = ["tests.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = ["pwdlib.*"]
+ignore_missing_imports = true
