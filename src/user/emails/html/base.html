@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>$heading</title>
+<style>
+  body { margin:0; padding:0; width:100% !important; }
+  @media (max-width: 620px) {
+    .container { width:100% !important; }
+    .card { padding:28px 20px !important; }
+    .code { font-size:28px !important; letter-spacing:6px !important; }
+  }
+  @media (prefers-color-scheme: dark) {
+    .page { background:#0B0F19 !important; }
+    .card { background:#111827 !important; border-color:#1F2937 !important; }
+    .card p, .card td, .card h1 { color:#E5E7EB !important; }
+    .code-box { background:#1E1B4B !important; border-color:#3730A3 !important; }
+    .code { color:#C7D2FE !important; }
+    .note { background:#0F172A !important; color:#9CA3AF !important; }
+    .footer p { color:#9CA3AF !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:$page_bg;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">$preheader&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;</div>
+<table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:$page_bg;">
+<tr><td align="center" style="padding:32px 12px;">
+  <table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;">
+    <tr><td style="padding:0 8px 20px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td style="background:$brand;border-radius:8px;width:32px;height:32px;text-align:center;vertical-align:middle;font-family:$font;font-size:16px;font-weight:700;color:#FFFFFF;">$initial</td>
+        <td style="padding-left:10px;font-family:$font;font-size:16px;font-weight:600;color:$text;">$app_name</td>
+      </tr></table>
+    </td></tr>
+    <tr><td class="card" style="background:$card_bg;border:1px solid $border;border-radius:16px;padding:40px 40px 32px;">
+      <h1 style="margin:0 0 24px;font-family:$font;font-size:24px;line-height:32px;font-weight:700;color:$text;">$heading</h1>
+      $body
+    </td></tr>
+    <tr><td class="footer" style="padding:24px 8px 0;text-align:center;">
+      <p style="margin:0 0 6px;font-family:$font;font-size:12px;line-height:18px;color:$muted;">This is an automated message from $app_name. Please do not reply to this email.</p>
+      <p style="margin:0;font-family:$font;font-size:12px;line-height:18px;color:$muted;">You are receiving it because this email address is linked to an account on $app_name.</p>
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>
