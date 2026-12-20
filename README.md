@@ -11,6 +11,8 @@ Ask in plain language, in any language: *"Which projects are overdue?"*, *"Ni iy
 - **Projects**: create, list, filter, search, update; portfolio statistics (overdue, due within 14 days).
 - **AI assistant** (`POST /api/v1/chat`): answers from real data only, replies in the user's language,
   and returns every tool it ran so each answer can be checked. It cannot delete anything or touch user accounts.
+  Anyone can ask questions; creating a project needs a signed-in user, who becomes its owner automatically
+  (guests are asked to sign in first).
 - **Accounts**: register with email verification (OTP), login with JWT access/refresh tokens, logout on all
   devices, forgot/reset password, change password, profile.
 - **Admin**: user management (CRUD, roles, deactivate, unlock, revoke sessions); only admins delete projects.
@@ -119,6 +121,6 @@ The Docker job needs these settings under **Settings â†’ Secrets and variables â
 | Auth | `/api/v1/auth/register`, `verify-email`, `resend-otp`, `login`, `refresh`, `logout`, `forgot-password`, `verify-otp`, `reset-password`, `me`, `change-password` |
 | Projects (login) | `/api/v1/projects`, `/search`, `/statistics`, `/{id}` (delete: admin only) |
 | Admin (admin) | `/api/v1/admin/users`, `/{id}`, `/{id}/unlock`, `/{id}/revoke-sessions` |
-| AI assistant | `POST /api/v1/chat` |
+| AI assistant (public; send a token to create projects) | `POST /api/v1/chat` |
 
 Interactive documentation: `http://localhost:8000/docs`.

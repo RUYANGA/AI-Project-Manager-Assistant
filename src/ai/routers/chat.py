@@ -2,14 +2,14 @@
 
 import json
 from collections.abc import Callable, Coroutine
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.routing import APIRoute
 
 from src.ai.dependencies import AssistantDep
 from src.ai.schemas import ChatRequest, ChatResponse
-from src.common.schemas import error_responses
+from src.common.schemas import Requester, error_responses, get_requester
 
 
 class LenientJSONRequest(Request):
@@ -38,16 +38,26 @@ router = APIRouter(prefix="/chat", tags=["AI Assistant"], route_class=LenientJSO
     "",
     response_model=ChatResponse,
     responses=error_responses(
+        401,
         502,
         503,
+        d401="An Authorization header was sent but the token is invalid or expired",
         d502="The AI provider failed",
         d503="AI not configured (GROQ_API_KEY), or its usage limit was reached (see Retry-After)",
     ),
 )
-def chat(payload: ChatRequest, assistant: AssistantDep) -> ChatResponse:
+def chat(
+    payload: ChatRequest,
+    assistant: AssistantDep,
+    requester: Annotated[Requester | None, Depends(get_requester)],
+) -> ChatResponse:
     """Ask the assistant anything about your projects.
+
+    No login is needed to ask questions. Creating a project requires signing in:
+    send `Authorization: Bearer <access_token>` and the project is owned by you.
+    Guests who ask to create one are told to sign in first.
 
     The response includes `tool_calls`: every function the AI ran and what it
     returned, so you can check where each answer came from.
     """
-    return assistant.chat(payload.message)
+    return assistant.chat(payload.message, requester)

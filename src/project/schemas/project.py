@@ -12,16 +12,21 @@ OwnerName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 Progress = Annotated[int, Field(ge=0, le=100, description="Completion percentage, 0-100.")]
 
 
-class ProjectCreate(BaseModel):
+class ProjectDetails(BaseModel):
+    """Everything about a new project except who owns it."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: ProjectName = Field(description="Unique project name.")
-    owner: OwnerName = Field(description="Person responsible for the project.")
     description: str | None = Field(default=None, max_length=2000, description="What the project is about.")
     status: ProjectStatus = Field(default=ProjectStatus.PLANNED, description="Current status.")
     priority: ProjectPriority = Field(default=ProjectPriority.MEDIUM, description="Priority level.")
     progress: Progress = 0
     deadline: date | None = Field(default=None, description="Deadline in YYYY-MM-DD format.")
+
+
+class ProjectCreate(ProjectDetails):
+    owner: OwnerName = Field(description="Person responsible for the project.")
 
 
 class ProjectUpdate(BaseModel):

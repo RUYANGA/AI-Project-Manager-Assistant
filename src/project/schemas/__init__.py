@@ -3,6 +3,7 @@
 from src.project.schemas.project import (
     OverdueProject,
     ProjectCreate,
+    ProjectDetails,
     ProjectList,
     ProjectRead,
     ProjectStatistics,
@@ -12,6 +13,7 @@ from src.project.schemas.project import (
 __all__ = [
     "OverdueProject",
     "ProjectCreate",
+    "ProjectDetails",
     "ProjectList",
     "ProjectRead",
     "ProjectStatistics",

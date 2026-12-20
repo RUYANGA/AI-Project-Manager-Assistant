@@ -18,6 +18,7 @@ from src.ai.interfaces import LLMClient
 from src.ai.prompts import build_system_prompt
 from src.ai.schemas import ChatResponse, ToolCallRecord
 from src.ai.tools import ToolRegistry
+from src.common.schemas import Requester
 from src.project.services import ProjectService
 
 logger = logging.getLogger(__name__)
@@ -41,9 +42,10 @@ class ProjectAssistant:
         self.max_iterations = max_iterations
         self._today = today
 
-    def chat(self, message: str) -> ChatResponse:
+    def chat(self, message: str, requester: Requester | None = None) -> ChatResponse:
+        """Answer one message. `requester` is the signed-in user, or None for a guest."""
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": build_system_prompt(self._today())},
+            {"role": "system", "content": build_system_prompt(self._today(), requester)},
             {"role": "user", "content": message},
         ]
         definitions = self.tools.definitions()
@@ -77,7 +79,7 @@ class ProjectAssistant:
             )
 
             for call in reply.tool_calls:
-                result = self.tools.execute(call.name, call.arguments, self.service)
+                result = self.tools.execute(call.name, call.arguments, self.service, requester)
                 records.append(
                     ToolCallRecord(
                         name=result.name, arguments=result.arguments, result=result.result, ok=result.ok

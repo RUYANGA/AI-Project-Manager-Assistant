@@ -8,6 +8,10 @@ The AI never touches the database. It can only ask for a tool from this
 allow-list, and the tool calls the same ProjectService the REST API uses.
 Deleting projects is deliberately NOT exposed to the AI, and the AI has no access
 at all to user accounts: ToolRegistry refuses any tool that would touch them.
+
+Some tools need a signed-in user (`requires_sign_in`). Guests get a clear error the
+AI passes on, and a project the AI creates is always owned by the signed-in user:
+the owner is never taken from the model.
 """
 
 from __future__ import annotations
@@ -20,9 +24,10 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from src.common.exceptions import AppError
+from src.common.exceptions import AppError, AuthenticationError
+from src.common.schemas import Requester
 from src.project.models import ProjectStatus
-from src.project.schemas import ProjectCreate, ProjectUpdate
+from src.project.schemas import ProjectCreate, ProjectDetails, ProjectUpdate
 from src.project.services import ProjectService
 
 logger = logging.getLogger(__name__)
@@ -60,33 +65,57 @@ class NoArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+#: Owner names are limited to this length by the projects table.
+OWNER_MAX_LENGTH = 80
+
+SIGN_IN_REQUIRED = (
+    "Sign-in required: only signed-in users can do this. Ask the user to sign in, "
+    "or create an account, and then try again."
+)
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    """What a tool can use: the project service and who is asking (None for a guest)."""
+
+    service: ProjectService
+    requester: Requester | None = None
+
+    def signed_in(self) -> Requester:
+        if self.requester is None:  # the registry checks this first; kept as a safety net
+            raise AuthenticationError(SIGN_IN_REQUIRED)
+        return self.requester
+
+
 # ---------------------------------------------------------------- handlers
 
 
-def _create_project(svc: ProjectService, args: ProjectCreate) -> Any:
-    return svc.create(args).model_dump(mode="json")
+def _create_project(ctx: ToolContext, args: ProjectDetails) -> Any:
+    owner = ctx.signed_in().full_name.strip()[:OWNER_MAX_LENGTH].strip()
+    project = ProjectCreate(**args.model_dump(), owner=owner)
+    return ctx.service.create(project).model_dump(mode="json")
 
 
-def _list_projects(svc: ProjectService, args: ListProjectsArgs) -> Any:
-    return svc.list(status=args.status, owner=args.owner).model_dump(mode="json")
+def _list_projects(ctx: ToolContext, args: ListProjectsArgs) -> Any:
+    return ctx.service.list(status=args.status, owner=args.owner).model_dump(mode="json")
 
 
-def _get_project(svc: ProjectService, args: GetProjectArgs) -> Any:
-    return svc.get_by_name(args.name).model_dump(mode="json")
+def _get_project(ctx: ToolContext, args: GetProjectArgs) -> Any:
+    return ctx.service.get_by_name(args.name).model_dump(mode="json")
 
 
-def _update_project(svc: ProjectService, args: UpdateProjectArgs) -> Any:
-    project_id = svc.resolve_id(args.project_name)
+def _update_project(ctx: ToolContext, args: UpdateProjectArgs) -> Any:
+    project_id = ctx.service.resolve_id(args.project_name)
     changes = ProjectUpdate(**args.model_dump(exclude_unset=True, exclude={"project_name"}))
-    return svc.update(project_id, changes).model_dump(mode="json")
+    return ctx.service.update(project_id, changes).model_dump(mode="json")
 
 
-def _search_projects(svc: ProjectService, args: SearchProjectsArgs) -> Any:
-    return svc.search(args.query).model_dump(mode="json")
+def _search_projects(ctx: ToolContext, args: SearchProjectsArgs) -> Any:
+    return ctx.service.search(args.query).model_dump(mode="json")
 
 
-def _project_statistics(svc: ProjectService, _: NoArgs) -> Any:
-    return svc.statistics().model_dump(mode="json")
+def _project_statistics(ctx: ToolContext, _: NoArgs) -> Any:
+    return ctx.service.statistics().model_dump(mode="json")
 
 
 # ---------------------------------------------------------------- registry
@@ -97,7 +126,8 @@ class Tool:
     name: str
     description: str
     args_model: type[BaseModel]
-    handler: Callable[[ProjectService, Any], Any]
+    handler: Callable[[ToolContext, Any], Any]
+    requires_sign_in: bool = False
 
     def definition(self) -> dict[str, Any]:
         """OpenAI/Groq-compatible tool definition."""
@@ -143,7 +173,13 @@ class ToolRegistry:
     def definitions(self) -> list[dict[str, Any]]:
         return [t.definition() for t in self._tools.values()]
 
-    def execute(self, name: str, raw_arguments: str | None, service: ProjectService) -> ToolResult:
+    def execute(
+        self,
+        name: str,
+        raw_arguments: str | None,
+        service: ProjectService,
+        requester: Requester | None = None,
+    ) -> ToolResult:
         """Run one tool call safely. Never raises: errors go back to the LLM as data."""
         tool = self._tools.get(name)
         if tool is None:
@@ -158,6 +194,11 @@ class ToolRegistry:
         except ValueError as exc:
             return ToolResult(name, {}, {"error": f"Arguments are not valid JSON: {exc}"}, ok=False)
 
+        if tool.requires_sign_in and requester is None:
+            return ToolResult(
+                name, arguments, {"error": SIGN_IN_REQUIRED, "code": "sign_in_required"}, ok=False
+            )
+
         try:
             args = tool.args_model.model_validate(arguments)
         except ValidationError as exc:
@@ -168,7 +209,7 @@ class ToolRegistry:
             return ToolResult(name, arguments, {"error": "Invalid arguments.", "details": details}, ok=False)
 
         try:
-            result = tool.handler(service, args)
+            result = tool.handler(ToolContext(service, requester), args)
         except AppError as exc:
             return ToolResult(name, arguments, {"error": exc.message}, ok=False)
         except Exception:  # never leak internals to the model or the user
@@ -177,7 +218,12 @@ class ToolRegistry:
                 name, arguments, {"error": "Internal error while running this function."}, ok=False
             )
 
-        logger.info("Tool %s ran with %s", name, arguments)
+        logger.info(
+            "Tool %s ran with %s for %s",
+            name,
+            arguments,
+            f"user {requester.user_id}" if requester else "a guest",
+        )
         return ToolResult(name, arguments, result, ok=True)
 
 
@@ -185,10 +231,11 @@ PROJECT_TOOLS = ToolRegistry(
     [
         Tool(
             "create_project",
-            "Create a new project. Names must be unique. "
-            "Ask the user for the owner if they did not give one.",
-            ProjectCreate,
+            "Create a new project. Names must be unique. The signed-in user becomes the owner "
+            "automatically, so never ask for or send an owner. Guests cannot create projects.",
+            ProjectDetails,
             _create_project,
+            requires_sign_in=True,
         ),
         Tool(
             "list_projects",
