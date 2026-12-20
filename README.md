@@ -93,6 +93,24 @@ All settings come from environment variables or `.env` (see [.env.example](.env.
 Pre-commit runs on every commit (file hygiene, secret scanning, Ruff, mypy, commit-message policy) and the full
 test suite runs on every push.
 
+## Continuous integration and delivery
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and on every push to `main`:
+
+| Job | When | What it does |
+|---|---|---|
+| Lint, types and policy hooks | every PR and push | all pre-commit hooks: ruff, mypy, gitleaks, authorship policy |
+| Tests | every PR and push | full test suite against PostgreSQL 16 |
+| Docker image | **only after a merge to `main`**, and only if both jobs above pass | builds the image, runs it with PostgreSQL and checks `/api/v1/health`, then pushes it to Docker Hub as `latest` and `sha-<commit>` |
+
+The Docker job needs these settings under **Settings → Secrets and variables → Actions**:
+
+| Name | Type | Value |
+|---|---|---|
+| `DOCKER_USERNAME` | variable (or secret) | your Docker Hub username |
+| `DOCKER_REPO` | variable (or secret) | the image repository name, e.g. `ai-project-manager-assistant` |
+| `DOCKER_TOKEN` | **secret** | a Docker Hub access token with *Read & Write* scope (not your password) |
+
 ## API overview
 
 | Area | Endpoints |
