@@ -41,8 +41,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import src.project.models
 import src.user.models  # noqa: F401
-from src.ai.dependencies import get_llm_client
+from src.ai.dependencies import get_conversation_store, get_llm_client
 from src.ai.interfaces import LLMReply, LLMToolCall
+from src.ai.services import InMemoryConversationStore
 from src.db.session import Base, get_db
 from src.main import create_app
 from src.project.dependencies import get_project_service
@@ -137,9 +138,18 @@ def outbox() -> FakeEmailSender:
 
 
 @pytest.fixture
-def anon_client(db: Session, fake_llm: FakeLLM, outbox: FakeEmailSender) -> Iterator[TestClient]:
+def conversations() -> InMemoryConversationStore:
+    """A fresh conversation memory for each test."""
+    return InMemoryConversationStore(ttl_seconds=3600, max_messages=20, max_conversations=100)
+
+
+@pytest.fixture
+def anon_client(
+    db: Session, fake_llm: FakeLLM, outbox: FakeEmailSender, conversations: InMemoryConversationStore
+) -> Iterator[TestClient]:
     """A client with no credentials."""
     app = create_app()
+    app.dependency_overrides[get_conversation_store] = lambda: conversations
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_project_service] = lambda: ProjectService(db, today=lambda: TODAY)
     app.dependency_overrides[get_llm_client] = lambda: fake_llm

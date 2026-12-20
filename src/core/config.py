@@ -49,6 +49,15 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 30.0
     llm_max_retries: int = Field(default=4, ge=0, le=10)
     agent_max_iterations: int = Field(default=6, ge=1, le=20)
+    conversation_ttl_minutes: int = Field(
+        default=60, ge=1, description="A chat conversation is forgotten after this long without messages."
+    )
+    conversation_max_messages: int = Field(
+        default=20, ge=2, le=100, description="How many recent messages of a conversation the AI sees."
+    )
+    conversation_max_count: int = Field(
+        default=10_000, ge=1, description="Conversations kept in memory; the least recent are dropped first."
+    )
 
     # Authentication
     jwt_secret_key: SecretStr | None = Field(

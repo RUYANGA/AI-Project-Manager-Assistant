@@ -11,6 +11,7 @@ Access rules (applied here, so the REST API and the AI follow the same ones):
 
 from __future__ import annotations
 
+import difflib
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -166,8 +167,23 @@ class ProjectService:
     def get_by_name(self, name: str) -> ProjectRead:
         project = self.repo.get_by_name(name, owner=self._scope)
         if project is None:
-            raise ProjectNotFoundError(f"No project named '{name}'.")
+            message = f"No project named '{name}'."
+            suggestions = self.similar_names(name)
+            if suggestions:
+                message += " Did you mean: " + ", ".join(f"'{s}'" for s in suggestions) + "?"
+            raise ProjectNotFoundError(message)
         return self._to_read(project)
+
+    def similar_names(self, name: str, limit: int = 3) -> list[str]:
+        """Names of visible projects close to `name` (typos, partial names), best first."""
+        wanted = " ".join(name.lower().split())
+        if not wanted:
+            return []
+        names = {p.name.lower(): p.name for p in self.repo.all(owner=self._scope)}
+        containing = [n for n in names if wanted in n]
+        close = difflib.get_close_matches(wanted, list(names), n=limit, cutoff=0.6)
+        ordered = list(dict.fromkeys([*close, *sorted(containing)]))
+        return [names[n] for n in ordered[:limit]]
 
     def resolve_id(self, name: str) -> int:
         return self.get_by_name(name).id
