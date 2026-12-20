@@ -27,6 +27,15 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=5, ge=1)
     db_max_overflow: int = Field(default=10, ge=0)
 
+    # --- First administrator, created at startup if missing (for new deployments) ---
+    initial_admin_email: str | None = Field(
+        default=None, description="Creates this admin at startup if no account uses the email yet."
+    )
+    initial_admin_password: SecretStr | None = Field(
+        default=None, description="Password for the initial admin. Never logged; ignored once it exists."
+    )
+    initial_admin_name: str = Field(default="Administrator", min_length=1, max_length=120)
+
     @field_validator("database_url")
     @classmethod
     def _use_psycopg_driver(cls, url: str) -> str:

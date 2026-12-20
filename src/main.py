@@ -15,12 +15,16 @@ from src.common.exceptions import register_exception_handlers
 from src.core.config import get_settings
 from src.core.logging import configure_logging
 from src.core.request_context import REQUEST_ID_HEADER, RequestIDMiddleware
-from src.db.session import init_db
+from src.db.session import SessionLocal, init_db
+from src.user.services.bootstrap import ensure_initial_admin
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     init_db()
+    # New deployments: create the first admin from INITIAL_ADMIN_* if it does not exist yet.
+    with SessionLocal() as db:
+        ensure_initial_admin(db, get_settings())
     yield
 
 

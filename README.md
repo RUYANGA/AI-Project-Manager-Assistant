@@ -86,6 +86,21 @@ All settings come from environment variables or `.env` (see [.env.example](.env.
 | `GROQ_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | AI provider (any OpenAI-compatible API) |
 | `JWT_SECRET_KEY` | Signs tokens; required outside development (`openssl rand -hex 32`) |
 | `SMTP_*`, `EMAIL_FROM` | Email delivery; when `SMTP_HOST` is empty, codes are printed in the server log |
+| `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD`, `INITIAL_ADMIN_NAME` | First admin of a new deployment, created at startup if no account uses that email (an existing account is never changed) |
+
+### First administrator on a server
+
+Set these in your hosting platform's environment variables (as secrets), then deploy:
+
+```
+INITIAL_ADMIN_EMAIL=you@example.com
+INITIAL_ADMIN_PASSWORD=<a strong password>
+INITIAL_ADMIN_NAME=Your Name
+```
+
+At startup the admin is created, verified, if it does not exist yet; the log says
+`Created the initial admin ...`. Later restarts leave the account alone, so change the
+password in the app afterwards. You can then remove `INITIAL_ADMIN_PASSWORD`.
 
 ## Development
 
