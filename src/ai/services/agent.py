@@ -18,6 +18,7 @@ from src.ai.interfaces import LLMClient
 from src.ai.prompts import build_system_prompt
 from src.ai.schemas import ChatResponse, ToolCallRecord
 from src.ai.tools import ToolRegistry
+from src.common.interfaces import UserDirectory
 from src.common.schemas import Requester
 from src.project.services import ProjectService
 
@@ -42,13 +43,23 @@ class ProjectAssistant:
         self.max_iterations = max_iterations
         self._today = today
 
-    def chat(self, message: str, requester: Requester | None = None) -> ChatResponse:
-        """Answer one message. `requester` is the signed-in user, or None for a guest."""
+    def chat(
+        self,
+        message: str,
+        requester: Requester | None = None,
+        directory: UserDirectory | None = None,
+    ) -> ChatResponse:
+        """Answer one message.
+
+        `requester` is the signed-in user (None for a guest). `directory` gives
+        administrators read-only answers about accounts; it is ignored for anyone else.
+        """
+        is_admin = requester is not None and requester.is_admin and directory is not None
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": build_system_prompt(self._today(), requester)},
             {"role": "user", "content": message},
         ]
-        definitions = self.tools.definitions()
+        definitions = self.tools.definitions(include_admin=is_admin)
         records: list[ToolCallRecord] = []
 
         for iteration in range(self.max_iterations):
@@ -79,7 +90,9 @@ class ProjectAssistant:
             )
 
             for call in reply.tool_calls:
-                result = self.tools.execute(call.name, call.arguments, self.service, requester)
+                result = self.tools.execute(
+                    call.name, call.arguments, self.service, requester, directory if is_admin else None
+                )
                 records.append(
                     ToolCallRecord(
                         name=result.name, arguments=result.arguments, result=result.result, ok=result.ok

@@ -6,8 +6,10 @@ Each tool has a Pydantic model for its arguments. That one model is used twice:
 
 The AI never touches the database. It can only ask for a tool from this
 allow-list, and the tool calls the same ProjectService the REST API uses.
-Deleting projects is deliberately NOT exposed to the AI, and the AI has no access
-at all to user accounts: ToolRegistry refuses any tool that would touch them.
+Deleting projects is deliberately NOT exposed to the AI, and the AI can never create,
+change or delete an account: ToolRegistry refuses any tool that could. Administrators
+can ask about accounts through read-only, admin-only tools (`admin_only`), backed by a
+`UserDirectory` that is only provided for administrators.
 
 Project tools need a signed-in user (`requires_sign_in`): guests get a clear error the
 AI passes on. Each tool works on the requester's view of the projects (their own, or
@@ -21,11 +23,12 @@ import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from src.common.exceptions import AppError, AuthenticationError
+from src.common.exceptions import AppError, AuthenticationError, PermissionDeniedError
+from src.common.interfaces import UserDirectory
 from src.common.schemas import Requester
 from src.project.models import ProjectStatus
 from src.project.schemas import ProjectCreate, ProjectDetails, ProjectUpdate
@@ -70,6 +73,23 @@ class NoArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class FindUsersArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str | None = Field(default=None, description="Text to look for in names and addresses.")
+    role: Literal["user", "admin"] | None = Field(default=None, description="Only this role.")
+    is_active: bool | None = Field(default=None, description="Only active (true) or deactivated (false).")
+    is_verified: bool | None = Field(default=None, description="Only verified (true) or unverified (false).")
+
+
+class GetUserArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=254, description="The account's email address.")
+
+
+ADMIN_ONLY = "Only administrators can see user accounts."
+
 SIGN_IN_REQUIRED = (
     "Sign-in required: only signed-in users can see or manage projects. Ask the user to "
     "sign in, or create an account, and then try again."
@@ -82,14 +102,28 @@ class ToolContext:
 
     service: ProjectService
     requester: Requester | None = None
+    directory: UserDirectory | None = None
 
     @classmethod
-    def build(cls, service: ProjectService, requester: Requester | None) -> ToolContext:
-        """Limits the service to what the requester may see; guests get no projects at all."""
+    def build(
+        cls,
+        service: ProjectService,
+        requester: Requester | None,
+        directory: UserDirectory | None = None,
+    ) -> ToolContext:
+        """Limits the service to what the requester may see; guests get no projects at all.
+
+        The user directory is kept only for administrators, whatever the caller passes.
+        """
         if requester is None:
-            return cls(service, None)
+            return cls(service, None, None)
         viewer = ProjectViewer(owner=requester.email, is_admin=requester.is_admin)
-        return cls(service.visible_to(viewer), requester)
+        return cls(service.visible_to(viewer), requester, directory if requester.is_admin else None)
+
+    def admin_directory(self) -> UserDirectory:
+        if self.directory is None:  # the registry checks this first; kept as a safety net
+            raise PermissionDeniedError(ADMIN_ONLY)
+        return self.directory
 
     def signed_in(self) -> Requester:
         if self.requester is None:  # the registry checks this first; kept as a safety net
@@ -132,6 +166,18 @@ def _project_statistics(ctx: ToolContext, _: NoArgs) -> Any:
     return ctx.service.statistics().model_dump(mode="json")
 
 
+def _find_users(ctx: ToolContext, args: FindUsersArgs) -> Any:
+    return ctx.admin_directory().find_users(**args.model_dump())
+
+
+def _get_user(ctx: ToolContext, args: GetUserArgs) -> Any:
+    return ctx.admin_directory().get_user(args.email)
+
+
+def _user_statistics(ctx: ToolContext, _: NoArgs) -> Any:
+    return ctx.admin_directory().user_statistics()
+
+
 # ---------------------------------------------------------------- registry
 
 
@@ -142,6 +188,8 @@ class Tool:
     args_model: type[BaseModel]
     handler: Callable[[ToolContext, Any], Any]
     requires_sign_in: bool = False
+    #: Only for administrators: hidden from everyone else and refused if called.
+    admin_only: bool = False
 
     def definition(self) -> dict[str, Any]:
         """OpenAI/Groq-compatible tool definition."""
@@ -166,26 +214,46 @@ class ToolResult:
         return json.dumps(self.result, default=str)
 
 
-#: Words that may never appear in an AI tool's name. Deletion of anything, and any
-#: action on user accounts or credentials, must go through the authenticated REST API.
-FORBIDDEN_TOOL_WORDS = ("delete", "remove", "user", "account", "auth", "password", "otp", "token", "login")
+#: Words that may never appear in an AI tool's name. Deleting anything, and any action
+#: on credentials or sign-in, must go through the authenticated REST API.
+FORBIDDEN_TOOL_WORDS = (
+    "delete", "remove", "password", "otp", "token", "auth", "login",
+    "register", "reset", "verify", "unlock", "revoke",
+)  # fmt: skip
+
+#: Tools about accounts must be admin-only and read-only, which their name must show.
+ACCOUNT_WORDS = ("user", "account")
+READ_ONLY_PREFIXES = ("find_", "get_", "list_", "search_", "count_")
+READ_ONLY_SUFFIXES = ("_statistics",)
+
+
+def _check_allowed(tool: Tool) -> None:
+    name = tool.name.lower()
+    blocked = [w for w in FORBIDDEN_TOOL_WORDS if w in name]
+    if blocked:
+        raise ValueError(f"Tool '{tool.name}' is not allowed for the AI (matches {blocked}).")
+    if any(w in name for w in ACCOUNT_WORDS):
+        read_only = name.startswith(READ_ONLY_PREFIXES) or name.endswith(READ_ONLY_SUFFIXES)
+        if not (tool.admin_only and read_only):
+            raise ValueError(
+                f"Tool '{tool.name}' is not allowed for the AI: tools about accounts must be "
+                "read-only and admin-only."
+            )
 
 
 class ToolRegistry:
     def __init__(self, tools: list[Tool]) -> None:
         for tool in tools:
-            name = tool.name.lower()
-            blocked = [w for w in FORBIDDEN_TOOL_WORDS if w in name]
-            if blocked:
-                raise ValueError(f"Tool '{tool.name}' is not allowed for the AI (matches {blocked}).")
+            _check_allowed(tool)
         self._tools = {t.name: t for t in tools}
 
     @property
     def names(self) -> list[str]:
         return list(self._tools)
 
-    def definitions(self) -> list[dict[str, Any]]:
-        return [t.definition() for t in self._tools.values()]
+    def definitions(self, *, include_admin: bool = False) -> list[dict[str, Any]]:
+        """Tool definitions for the LLM. Admin-only tools are listed only for administrators."""
+        return [t.definition() for t in self._tools.values() if include_admin or not t.admin_only]
 
     def execute(
         self,
@@ -193,6 +261,7 @@ class ToolRegistry:
         raw_arguments: str | None,
         service: ProjectService,
         requester: Requester | None = None,
+        directory: UserDirectory | None = None,
     ) -> ToolResult:
         """Run one tool call safely. Never raises: errors go back to the LLM as data."""
         tool = self._tools.get(name)
@@ -212,6 +281,8 @@ class ToolRegistry:
             return ToolResult(
                 name, arguments, {"error": SIGN_IN_REQUIRED, "code": "sign_in_required"}, ok=False
             )
+        if tool.admin_only and (requester is None or not requester.is_admin or directory is None):
+            return ToolResult(name, arguments, {"error": ADMIN_ONLY, "code": "admin_only"}, ok=False)
 
         try:
             args = tool.args_model.model_validate(arguments)
@@ -223,7 +294,7 @@ class ToolRegistry:
             return ToolResult(name, arguments, {"error": "Invalid arguments.", "details": details}, ok=False)
 
         try:
-            result = tool.handler(ToolContext.build(service, requester), args)
+            result = tool.handler(ToolContext.build(service, requester, directory), args)
         except AppError as exc:
             return ToolResult(name, arguments, {"error": exc.message}, ok=False)
         except Exception:  # never leak internals to the model or the user
@@ -287,6 +358,33 @@ PROJECT_TOOLS = ToolRegistry(
             NoArgs,
             _project_statistics,
             requires_sign_in=True,
+        ),
+        # ---- administrators only: read-only questions about accounts
+        Tool(
+            "find_users",
+            "Administrators only. Find accounts by name or address, role, active or verified state. "
+            "Returns name, address, role, status, sign-in and lock details.",
+            FindUsersArgs,
+            _find_users,
+            requires_sign_in=True,
+            admin_only=True,
+        ),
+        Tool(
+            "get_user",
+            "Administrators only. Every detail of one account, found by its email address.",
+            GetUserArgs,
+            _get_user,
+            requires_sign_in=True,
+            admin_only=True,
+        ),
+        Tool(
+            "user_statistics",
+            "Administrators only. Account overview: totals by role, active, deactivated, verified, "
+            "unverified, locked now, never signed in and created in the last 30 days.",
+            NoArgs,
+            _user_statistics,
+            requires_sign_in=True,
+            admin_only=True,
         ),
     ]
 )

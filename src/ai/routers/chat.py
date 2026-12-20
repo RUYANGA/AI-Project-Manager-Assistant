@@ -9,6 +9,7 @@ from fastapi.routing import APIRoute
 
 from src.ai.dependencies import AssistantDep
 from src.ai.schemas import ChatRequest, ChatResponse
+from src.common.interfaces import UserDirectory, get_user_directory
 from src.common.schemas import Requester, error_responses, get_requester
 
 
@@ -50,6 +51,7 @@ def chat(
     payload: ChatRequest,
     assistant: AssistantDep,
     requester: Annotated[Requester | None, Depends(get_requester)],
+    directory: Annotated[UserDirectory | None, Depends(get_user_directory)],
 ) -> ChatResponse:
     """Ask the assistant anything about your projects.
 
@@ -57,7 +59,10 @@ def chat(
     send `Authorization: Bearer <access_token>` and the project is owned by you.
     Guests who ask to create one are told to sign in first.
 
+    Members only see their own projects. Administrators see every project and can also
+    ask about user accounts (read-only: the assistant never changes an account).
+
     The response includes `tool_calls`: every function the AI ran and what it
     returned, so you can check where each answer came from.
     """
-    return assistant.chat(payload.message, requester)
+    return assistant.chat(payload.message, requester, directory)
