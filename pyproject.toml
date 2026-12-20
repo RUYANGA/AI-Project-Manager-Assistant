@@ -4,6 +4,12 @@ version = "1.0.0"
 description = "FastAPI project manager assistant using LLM tool calling over a real database."
 requires-python = ">=3.11"
 
+# ---------------------------------------------------------------- fastapi cli
+
+[tool.fastapi]
+# Lets `fastapi dev` / `fastapi run` find the app without a path argument.
+entrypoint = "src.main:app"
+
 # ---------------------------------------------------------------- pytest
 
 [tool.pytest.ini_options]

@@ -50,7 +50,7 @@ python -m venv .venv
 make install                 # app + dev dependencies
 cp .env.example .env         # then fill in DATABASE_URL, GROQ_API_KEY, JWT_SECRET_KEY
 make install-hooks           # code-quality checks on every commit
-make run                     # http://localhost:8000/docs
+make run                     # http://localhost:8000/docs  (or: fastapi dev)
 ```
 
 Create the first administrator:
