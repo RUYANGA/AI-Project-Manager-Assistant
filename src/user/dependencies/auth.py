@@ -48,5 +48,7 @@ def identify_requester(
     requester: Requester | None = None
     if credentials is not None:
         user = get_current_user(auth, credentials)
-        requester = Requester(user_id=user.id, full_name=user.full_name)
+        requester = Requester(
+            user_id=user.id, full_name=user.full_name, email=user.email, is_admin=user.is_admin
+        )
     setattr(request.state, REQUESTER_STATE_KEY, requester)

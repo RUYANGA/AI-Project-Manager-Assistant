@@ -1,6 +1,11 @@
 """REST API tests for /api/v1/projects."""
 
+from src.project.schemas import ProjectCreate
+from src.project.services import ProjectService
+from tests.conftest import ADMIN, USER
+
 BASE = "/api/v1/projects"
+OTHER = "eric@example.com"
 
 
 def test_health(client):
@@ -10,10 +15,11 @@ def test_health(client):
 
 
 def test_create_and_get(client):
-    res = client.post(BASE, json={"name": "  Payroll  ", "owner": "Jean", "deadline": "2027-01-15"})
+    res = client.post(BASE, json={"name": "  Payroll  ", "deadline": "2027-01-15"})
     assert res.status_code == 201
     project = res.json()
     assert project["name"] == "Payroll"  # whitespace stripped
+    assert project["owner"] == USER["email"]  # defaults to the signed-in user
     assert project["status"] == "planned"
     assert project["priority"] == "medium"
     assert project["is_overdue"] is False
@@ -22,7 +28,7 @@ def test_create_and_get(client):
 
 
 def test_duplicate_name_is_rejected_case_insensitively(seeded):
-    res = seeded.post(BASE, json={"name": "mobile money app", "owner": "Bob"})
+    res = seeded.post(BASE, json={"name": "mobile money app"})
     assert res.status_code == 409
     assert res.json()["error"]["code"] == "project_already_exists"
 
@@ -36,8 +42,8 @@ def test_invalid_input(client):
 
 def test_list_and_filter(seeded):
     assert seeded.get(BASE).json()["total"] == 3
-    aline = seeded.get(BASE, params={"owner": "aline"}).json()
-    assert aline["total"] == 2
+    mine = seeded.get(BASE, params={"owner": USER["email"].upper()}).json()
+    assert mine["total"] == 3
     done = seeded.get(BASE, params={"status": "completed"}).json()
     assert [p["name"] for p in done["items"]] == ["Data Warehouse"]
 
@@ -90,3 +96,68 @@ def test_statistics(seeded):
     assert stats["overdue"][0]["days_overdue"] == 19
     assert [p["name"] for p in stats["due_within_14_days"]] == ["Website Redesign"]
     assert stats["average_progress"] == round((60 + 0 + 100) / 3, 1)
+
+
+# ---------------------------------------------------------------- privacy: members see only their own
+
+
+def _someone_elses_project(db) -> int:
+    project = ProjectService(db).create(ProjectCreate(name="Secret Plan", owner=OTHER, description="hidden"))
+    return project.id
+
+
+def test_members_never_see_other_peoples_projects(seeded, db):
+    _someone_elses_project(db)
+
+    listing = seeded.get(BASE).json()
+    assert listing["total"] == 3 and "Secret Plan" not in [p["name"] for p in listing["items"]]
+    assert seeded.get(BASE, params={"owner": OTHER}).json() == {"total": 0, "items": []}
+    assert seeded.get(f"{BASE}/search", params={"q": "secret"}).json()["total"] == 0
+    assert seeded.get(f"{BASE}/statistics").json()["total"] == 3
+
+
+def test_other_peoples_projects_look_like_they_do_not_exist(seeded, db, admin_headers):
+    pid = _someone_elses_project(db)
+    for res in (
+        seeded.get(f"{BASE}/{pid}"),
+        seeded.patch(f"{BASE}/{pid}", json={"progress": 50}),
+    ):
+        assert res.status_code == 404 and res.json()["error"]["code"] == "project_not_found"
+    assert seeded.get(f"{BASE}/{pid}", headers=admin_headers).json()["progress"] == 0  # unchanged
+
+
+def test_member_cannot_create_a_project_for_someone_else(client):
+    res = client.post(BASE, json={"name": "Payroll", "owner": OTHER})
+    assert res.status_code == 403 and "only create projects that you own" in res.json()["error"]["message"]
+    assert client.post(BASE, json={"name": "Payroll", "owner": USER["email"].upper()}).status_code == 201
+
+
+def test_member_cannot_give_their_project_away(seeded):
+    pid = seeded.get(BASE).json()["items"][0]["id"]
+    res = seeded.patch(f"{BASE}/{pid}", json={"owner": OTHER})
+    assert res.status_code == 403 and res.json()["error"]["code"] == "permission_denied"
+    assert seeded.patch(f"{BASE}/{pid}", json={"owner": USER["email"]}).status_code == 200  # no change
+
+
+def test_admin_sees_and_assigns_every_project(seeded, db, admin_headers):
+    _someone_elses_project(db)
+    assert seeded.get(BASE, headers=admin_headers).json()["total"] == 4
+
+    own = seeded.post(BASE, json={"name": "Admin Work"}, headers=admin_headers).json()
+    assert own["owner"] == ADMIN["email"]
+    assigned = seeded.post(BASE, json={"name": "For Eric", "owner": OTHER}, headers=admin_headers).json()
+    assert assigned["owner"] == OTHER
+    moved = seeded.patch(f"{BASE}/{assigned['id']}", json={"owner": USER["email"]}, headers=admin_headers)
+    assert moved.status_code == 200
+    assert "For Eric" in [p["name"] for p in seeded.get(BASE).json()["items"]]  # now visible to Aline
+
+
+def test_changing_a_users_email_moves_their_projects(seeded, admin_headers):
+    users = seeded.get("/api/v1/admin/users", headers=admin_headers).json()["items"]
+    aline = next(u for u in users if u["email"] == USER["email"])
+    res = seeded.patch(
+        f"/api/v1/admin/users/{aline['id']}", json={"email": "aline.new@example.com"}, headers=admin_headers
+    )
+    assert res.status_code == 200
+    owners = {p["owner"] for p in seeded.get(BASE, headers=admin_headers).json()["items"]}
+    assert owners == {"aline.new@example.com"}

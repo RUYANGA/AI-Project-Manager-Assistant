@@ -12,13 +12,15 @@ REQUESTER_STATE_KEY = "requester"
 class Requester:
     """The signed-in person behind a request.
 
-    Only what other modules may know about the caller: no email, role, password or
-    tokens. The AI module gets this instead of the user account, so it can attribute
-    work to someone without being able to read or change accounts.
+    Only what other modules need to know about the caller: never a password, code or
+    token. The AI module gets this instead of the user account, so it can act for the
+    caller (their own projects) without being able to read or change any account.
     """
 
     user_id: int
     full_name: str
+    email: str
+    is_admin: bool = False
 
 
 def get_requester(request: Request) -> Requester | None:

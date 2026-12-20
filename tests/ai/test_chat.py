@@ -59,8 +59,8 @@ def test_ai_creates_project_owned_by_the_signed_in_user(client, fake_llm):
     body = client.post(CHAT, json={"message": "Create Payroll due 2027-02-01"}).json()
 
     [record] = body["tool_calls"]
-    assert record["ok"] is True and record["result"]["owner"] == USER["full_name"]
-    projects = client.get("/api/v1/projects", params={"owner": USER["full_name"]}).json()
+    assert record["ok"] is True and record["result"]["owner"] == USER["email"]
+    projects = client.get("/api/v1/projects", params={"owner": USER["email"]}).json()
     assert projects["total"] == 1 and projects["items"][0]["name"] == "Payroll"
 
     system = fake_llm.requests[0]["messages"][0]["content"]
@@ -80,9 +80,20 @@ def test_guest_is_asked_to_sign_in_before_creating(anon_client, fake_llm, db):
     assert ProjectService(db).list().total == 0
 
     first = fake_llm.requests[0]["messages"][0]["content"]
-    assert "NOT signed in" in first
+    assert "NOT signed in" in first and "Guests cannot see" in first
     tool_msg = json.loads(fake_llm.requests[1]["messages"][-1]["content"])
     assert tool_msg["code"] == "sign_in_required"
+
+
+def test_guest_cannot_read_projects_through_the_assistant(seeded, anon_client, fake_llm):
+    anon_client.headers.pop("Authorization")  # the same app, now without a login
+    fake_llm.replies = [
+        LLMReply(content=None, tool_calls=[tool_call("list_projects")]),
+        LLMReply(content="Please sign in to see your projects."),
+    ]
+    [record] = anon_client.post(CHAT, json={"message": "List all projects"}).json()["tool_calls"]
+    assert record["ok"] is False and record["result"]["code"] == "sign_in_required"
+    assert "items" not in record["result"]
 
 
 def test_invalid_token_is_rejected_not_treated_as_guest(anon_client, fake_llm):

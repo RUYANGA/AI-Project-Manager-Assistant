@@ -54,14 +54,24 @@ SIGNED_IN_CONTEXT = """
 Who you are talking to:
 - The user is signed in as {name}. Projects you create are owned by them.
 - When you confirm a new project, mention that it is owned by them.
+{access}
 """
+
+MEMBER_ACCESS = """- They can only see and change their own projects: the functions only return
+  those, so never filter by owner.
+  If they ask about someone else's projects, explain kindly that each person sees only their own
+  projects and an administrator can see all of them. Never suggest that other projects exist."""
+
+ADMIN_ACCESS = """- They are an administrator: they can see and change every project."""
 
 GUEST_CONTEXT = """
 Who you are talking to:
-- The user is NOT signed in (a guest). They can ask questions about projects and see them.
-- Guests cannot create projects. If they ask you to create one, do not call create_project:
-  kindly explain that they need to sign in first (or create an account if they do not have one),
-  and that you will gladly create it once they are signed in. Say this in their language.
+- The user is NOT signed in (a guest). Guests cannot see, create or change projects, so do not
+  call any function.
+- If they ask about projects or ask you to create or change one, kindly explain that they need to
+  sign in first (or create an account if they do not have one) and that you will gladly help once
+  they are signed in. Say this in their language. You can still greet them and explain what you
+  can do.
 """
 
 #: Longest name put in the prompt; longer names are cut.
@@ -76,9 +86,11 @@ def _quoted_name(full_name: str) -> str:
 
 def build_system_prompt(today: date, requester: Requester | None = None) -> str:
     """The system prompt for today, telling the model whether the user is signed in."""
-    context = (
-        SIGNED_IN_CONTEXT.format(name=_quoted_name(requester.full_name))
-        if requester is not None
-        else GUEST_CONTEXT
-    )
+    if requester is None:
+        context = GUEST_CONTEXT
+    else:
+        context = SIGNED_IN_CONTEXT.format(
+            name=_quoted_name(requester.full_name),
+            access=ADMIN_ACCESS if requester.is_admin else MEMBER_ACCESS,
+        )
     return SYSTEM_PROMPT.format(today=today.isoformat()) + context

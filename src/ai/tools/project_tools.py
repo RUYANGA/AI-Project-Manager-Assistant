@@ -9,9 +9,10 @@ allow-list, and the tool calls the same ProjectService the REST API uses.
 Deleting projects is deliberately NOT exposed to the AI, and the AI has no access
 at all to user accounts: ToolRegistry refuses any tool that would touch them.
 
-Some tools need a signed-in user (`requires_sign_in`). Guests get a clear error the
-AI passes on, and a project the AI creates is always owned by the signed-in user:
-the owner is never taken from the model.
+Project tools need a signed-in user (`requires_sign_in`): guests get a clear error the
+AI passes on. Each tool works on the requester's view of the projects (their own, or
+all of them for an administrator), and a project the AI creates is always owned by
+the requester: the owner is never taken from the model.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from src.common.exceptions import AppError, AuthenticationError
 from src.common.schemas import Requester
 from src.project.models import ProjectStatus
 from src.project.schemas import ProjectCreate, ProjectDetails, ProjectUpdate
-from src.project.services import ProjectService
+from src.project.services import ProjectService, ProjectViewer
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,11 @@ class ListProjectsArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: ProjectStatus | None = Field(default=None, description="Only return projects with this status.")
-    owner: str | None = Field(default=None, description="Only return projects owned by this person.")
+    owner: str | None = Field(
+        default=None,
+        description="Administrators only: return projects whose owner is exactly this value, "
+        "as shown on projects. Leave empty otherwise.",
+    )
 
 
 class GetProjectArgs(BaseModel):
@@ -65,12 +70,9 @@ class NoArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-#: Owner names are limited to this length by the projects table.
-OWNER_MAX_LENGTH = 80
-
 SIGN_IN_REQUIRED = (
-    "Sign-in required: only signed-in users can do this. Ask the user to sign in, "
-    "or create an account, and then try again."
+    "Sign-in required: only signed-in users can see or manage projects. Ask the user to "
+    "sign in, or create an account, and then try again."
 )
 
 
@@ -80,6 +82,14 @@ class ToolContext:
 
     service: ProjectService
     requester: Requester | None = None
+
+    @classmethod
+    def build(cls, service: ProjectService, requester: Requester | None) -> ToolContext:
+        """Limits the service to what the requester may see; guests get no projects at all."""
+        if requester is None:
+            return cls(service, None)
+        viewer = ProjectViewer(owner=requester.email, is_admin=requester.is_admin)
+        return cls(service.visible_to(viewer), requester)
 
     def signed_in(self) -> Requester:
         if self.requester is None:  # the registry checks this first; kept as a safety net
@@ -91,13 +101,17 @@ class ToolContext:
 
 
 def _create_project(ctx: ToolContext, args: ProjectDetails) -> Any:
-    owner = ctx.signed_in().full_name.strip()[:OWNER_MAX_LENGTH].strip()
-    project = ProjectCreate(**args.model_dump(), owner=owner)
-    return ctx.service.create(project).model_dump(mode="json")
+    ctx.signed_in()
+    # No owner: the service makes the requester the owner.
+    return ctx.service.create(ProjectCreate(**args.model_dump())).model_dump(mode="json")
 
 
 def _list_projects(ctx: ToolContext, args: ListProjectsArgs) -> Any:
-    return ctx.service.list(status=args.status, owner=args.owner).model_dump(mode="json")
+    # Members only ever see their own projects, so an owner filter can only hide them
+    # (models tend to filter by the user's name, while owners are stored differently).
+    is_admin = ctx.requester is not None and ctx.requester.is_admin
+    owner = args.owner if is_admin else None
+    return ctx.service.list(status=args.status, owner=owner).model_dump(mode="json")
 
 
 def _get_project(ctx: ToolContext, args: GetProjectArgs) -> Any:
@@ -209,7 +223,7 @@ class ToolRegistry:
             return ToolResult(name, arguments, {"error": "Invalid arguments.", "details": details}, ok=False)
 
         try:
-            result = tool.handler(ToolContext(service, requester), args)
+            result = tool.handler(ToolContext.build(service, requester), args)
         except AppError as exc:
             return ToolResult(name, arguments, {"error": exc.message}, ok=False)
         except Exception:  # never leak internals to the model or the user
@@ -231,23 +245,25 @@ PROJECT_TOOLS = ToolRegistry(
     [
         Tool(
             "create_project",
-            "Create a new project. Names must be unique. The signed-in user becomes the owner "
-            "automatically, so never ask for or send an owner. Guests cannot create projects.",
+            "Create a new project. Names must be unique. The signed-in person becomes the owner "
+            "automatically, so never ask for or send an owner.",
             ProjectDetails,
             _create_project,
             requires_sign_in=True,
         ),
         Tool(
             "list_projects",
-            "List projects, optionally filtered by status or owner.",
+            "List the projects the user can see, optionally filtered by status.",
             ListProjectsArgs,
             _list_projects,
+            requires_sign_in=True,
         ),
         Tool(
             "get_project",
             "Get every detail of one project by its name.",
             GetProjectArgs,
             _get_project,
+            requires_sign_in=True,
         ),
         Tool(
             "update_project",
@@ -255,12 +271,14 @@ PROJECT_TOOLS = ToolRegistry(
             "Only send the fields to change.",
             UpdateProjectArgs,
             _update_project,
+            requires_sign_in=True,
         ),
         Tool(
             "search_projects",
             "Find projects whose name, description or owner contains some text.",
             SearchProjectsArgs,
             _search_projects,
+            requires_sign_in=True,
         ),
         Tool(
             "project_statistics",
@@ -268,6 +286,7 @@ PROJECT_TOOLS = ToolRegistry(
             "overdue projects and projects due in the next 14 days.",
             NoArgs,
             _project_statistics,
+            requires_sign_in=True,
         ),
     ]
 )

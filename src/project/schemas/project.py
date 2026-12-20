@@ -26,7 +26,11 @@ class ProjectDetails(BaseModel):
 
 
 class ProjectCreate(ProjectDetails):
-    owner: OwnerName = Field(description="Person responsible for the project.")
+    owner: OwnerName | None = Field(
+        default=None,
+        description="Email of the account that owns the project. Defaults to you; "
+        "only administrators can choose someone else.",
+    )
 
 
 class ProjectUpdate(BaseModel):
@@ -35,7 +39,7 @@ class ProjectUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: ProjectName | None = Field(default=None, description="New unique project name.")
-    owner: OwnerName | None = Field(default=None, description="New owner.")
+    owner: OwnerName | None = Field(default=None, description="New owner. Only administrators can change it.")
     description: str | None = Field(default=None, max_length=2000, description="New description.")
     status: ProjectStatus | None = Field(default=None, description="New status.")
     priority: ProjectPriority | None = Field(default=None, description="New priority.")
