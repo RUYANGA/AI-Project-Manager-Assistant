@@ -202,10 +202,10 @@ def client(anon_client: TestClient, outbox: FakeEmailSender) -> TestClient:
 
 @pytest.fixture
 def seeded(client: TestClient) -> TestClient:
+    """Three projects owned by the signed-in user (no owner sent: it defaults to them)."""
     for payload in [
         {
             "name": "Mobile Money App",
-            "owner": "Aline",
             "status": "in_progress",
             "priority": "high",
             "progress": 60,
@@ -213,7 +213,6 @@ def seeded(client: TestClient) -> TestClient:
         },
         {
             "name": "Website Redesign",
-            "owner": "Eric",
             "status": "planned",
             "priority": "medium",
             "deadline": "2026-12-28",
@@ -221,7 +220,6 @@ def seeded(client: TestClient) -> TestClient:
         },
         {
             "name": "Data Warehouse",
-            "owner": "Aline",
             "status": "completed",
             "priority": "low",
             "progress": 100,

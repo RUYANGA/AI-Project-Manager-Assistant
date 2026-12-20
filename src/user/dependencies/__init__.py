@@ -1,6 +1,12 @@
 """FastAPI dependencies of the user module."""
 
-from src.user.dependencies.auth import CurrentAdmin, CurrentUser, get_current_admin, get_current_user
+from src.user.dependencies.auth import (
+    CurrentAdmin,
+    CurrentUser,
+    get_current_admin,
+    get_current_user,
+    identify_requester,
+)
 from src.user.dependencies.services import (
     AuthServiceDep,
     UserAdminServiceDep,
@@ -19,4 +25,5 @@ __all__ = [
     "get_current_user",
     "get_email_sender",
     "get_user_admin_service",
+    "identify_requester",
 ]

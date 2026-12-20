@@ -49,7 +49,7 @@ def test_app_error_shape(client):
 def test_validation_error_lists_fields(client):
     error = assert_error_shape(client.post("/api/v1/projects", json={"name": ""}), 422, "validation_error")
     fields = {d["field"] for d in error["details"]}
-    assert {"name", "owner"} <= fields
+    assert "name" in fields and "owner" not in fields  # the owner defaults to the caller
 
 
 def test_invalid_json(client):

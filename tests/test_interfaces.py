@@ -29,8 +29,8 @@ def test_service_accepts_an_injected_repository(db):
         def __init__(self):
             self.items = []
 
-        def all(self):
-            return self.items
+        def all(self, owner=None):
+            return [p for p in self.items if owner is None or p.owner == owner]
 
     repo = InMemoryProjects()
     service = ProjectService(db, repo=cast(ProjectRepositoryInterface, repo))

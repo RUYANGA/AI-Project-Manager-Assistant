@@ -10,7 +10,8 @@ from src.ai.clients import OpenAICompatibleClient
 from src.ai.dependencies import get_llm_client
 from src.ai.exceptions import LLMProviderError, LLMRateLimitError
 from src.ai.interfaces import LLMReply
-from tests.conftest import FakeLLM, tool_call
+from src.project.services import ProjectService
+from tests.conftest import USER, FakeLLM, tool_call
 
 CHAT = "/api/v1/chat"
 
@@ -49,14 +50,57 @@ def test_tool_call_loop_uses_real_data(seeded, fake_llm):
     assert json.loads(tool_msg["content"])["overdue_count"] == 1
 
 
-def test_ai_can_create_project(client, fake_llm):
-    args = json.dumps({"name": "Payroll", "owner": "Jean", "deadline": "2027-02-01"})
+def test_ai_creates_project_owned_by_the_signed_in_user(client, fake_llm):
+    args = json.dumps({"name": "Payroll", "deadline": "2027-02-01"})
     fake_llm.replies = [
         LLMReply(content=None, tool_calls=[tool_call("create_project", args)]),
-        LLMReply(content="Created Payroll for Jean."),
+        LLMReply(content="Done! I've created Payroll, owned by you."),
     ]
-    client.post(CHAT, json={"message": "Create Payroll for Jean due 2027-02-01"})
-    assert client.get("/api/v1/projects", params={"owner": "Jean"}).json()["total"] == 1
+    body = client.post(CHAT, json={"message": "Create Payroll due 2027-02-01"}).json()
+
+    [record] = body["tool_calls"]
+    assert record["ok"] is True and record["result"]["owner"] == USER["email"]
+    projects = client.get("/api/v1/projects", params={"owner": USER["email"]}).json()
+    assert projects["total"] == 1 and projects["items"][0]["name"] == "Payroll"
+
+    system = fake_llm.requests[0]["messages"][0]["content"]
+    assert f'signed in as "{USER["full_name"]}"' in system
+
+
+def test_guest_is_asked_to_sign_in_before_creating(anon_client, fake_llm, db):
+    fake_llm.replies = [
+        LLMReply(content=None, tool_calls=[tool_call("create_project", json.dumps({"name": "Payroll"}))]),
+        LLMReply(content="Please sign in first, then I'll gladly create it."),
+    ]
+    res = anon_client.post(CHAT, json={"message": "Create a project called Payroll"})
+    assert res.status_code == 200
+
+    [record] = res.json()["tool_calls"]
+    assert record["ok"] is False and record["result"]["code"] == "sign_in_required"
+    assert ProjectService(db).list().total == 0
+
+    first = fake_llm.requests[0]["messages"][0]["content"]
+    assert "NOT signed in" in first and "Guests cannot see" in first
+    tool_msg = json.loads(fake_llm.requests[1]["messages"][-1]["content"])
+    assert tool_msg["code"] == "sign_in_required"
+
+
+def test_guest_cannot_read_projects_through_the_assistant(seeded, anon_client, fake_llm):
+    anon_client.headers.pop("Authorization")  # the same app, now without a login
+    fake_llm.replies = [
+        LLMReply(content=None, tool_calls=[tool_call("list_projects")]),
+        LLMReply(content="Please sign in to see your projects."),
+    ]
+    [record] = anon_client.post(CHAT, json={"message": "List all projects"}).json()["tool_calls"]
+    assert record["ok"] is False and record["result"]["code"] == "sign_in_required"
+    assert "items" not in record["result"]
+
+
+def test_invalid_token_is_rejected_not_treated_as_guest(anon_client, fake_llm):
+    fake_llm.replies = [LLMReply(content="should not be reached")]
+    res = anon_client.post(CHAT, json={"message": "hi"}, headers={"Authorization": "Bearer not-a-token"})
+    assert res.status_code == 401
+    assert fake_llm.requests == []
 
 
 def test_parallel_tool_calls(seeded, fake_llm):

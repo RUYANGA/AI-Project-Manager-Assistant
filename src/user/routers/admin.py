@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Response, status
 
 from src.common.schemas import error_responses
+from src.project.dependencies import ProjectServiceDep
 from src.user.dependencies import CurrentAdmin, UserAdminServiceDep
 from src.user.models import UserRole
 from src.user.schemas.admin import AdminUserCreate, AdminUserList, AdminUserRead, AdminUserUpdate
@@ -51,10 +52,21 @@ def get_user(user_id: int, admin: CurrentAdmin, service: UserAdminServiceDep) ->
 
 @router.patch("/{user_id}", response_model=AdminUserRead, responses=ERRORS)
 def update_user(
-    user_id: int, payload: AdminUserUpdate, admin: CurrentAdmin, service: UserAdminServiceDep
+    user_id: int,
+    payload: AdminUserUpdate,
+    admin: CurrentAdmin,
+    service: UserAdminServiceDep,
+    projects: ProjectServiceDep,
 ) -> AdminUserRead:
-    """Change any field. Setting a password or deactivating the account signs the user out everywhere."""
-    return service.update(user_id, payload, admin)
+    """Change any field. Setting a password or deactivating the account signs the user out everywhere.
+
+    Projects are owned by email address, so changing the email moves the user's projects with it.
+    """
+    previous_email = service.get(user_id).email
+    updated = service.update(user_id, payload, admin)
+    if updated.email != previous_email:
+        projects.rename_owner(previous_email, updated.email)
+    return updated
 
 
 @router.post("/{user_id}/unlock", response_model=AdminUserRead, responses=ERRORS)
