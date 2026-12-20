@@ -103,7 +103,14 @@ jobs:
             echo "::error::Missing Docker Hub settings:$missing. Add them under Settings → Secrets and variables → Actions."
             exit 1
           fi
-          echo "IMAGE=${DOCKER_USERNAME}/${DOCKER_REPO}" >> "$GITHUB_ENV"
+          # DOCKER_REPO may be "name" or "username/name".
+          case "$DOCKER_REPO" in
+            */*) image="$DOCKER_REPO" ;;
+            *)   image="${DOCKER_USERNAME}/${DOCKER_REPO}" ;;
+          esac
+          image=$(echo "$image" | tr '[:upper:]' '[:lower:]')
+          echo "Image: $image"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
 
       - uses: docker/setup-buildx-action@v3
 

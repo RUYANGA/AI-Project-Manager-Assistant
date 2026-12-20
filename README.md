@@ -108,7 +108,7 @@ The Docker job needs these settings under **Settings â†’ Secrets and variables â
 | Name | Type | Value |
 |---|---|---|
 | `DOCKER_USERNAME` | variable (or secret) | your Docker Hub username |
-| `DOCKER_REPO` | variable (or secret) | the image repository name, e.g. `ai-project-manager-assistant` |
+| `DOCKER_REPO` | variable (or secret) | the image repository, as `name` or `username/name`, e.g. `ai-project-manager-assistant` |
 | `DOCKER_TOKEN` | **secret** | a Docker Hub access token with *Read & Write* scope (not your password) |
 
 ## API overview
