@@ -115,16 +115,20 @@ class FakeEmailSender:
     def __init__(self) -> None:
         self.sent: list[dict[str, str]] = []
 
-    def send(self, to: str, subject: str, body: str) -> None:
-        self.sent.append({"to": to, "subject": subject, "body": body})
+    def send(self, to: str, subject: str, body: str, html: str | None = None) -> None:
+        self.sent.append({"to": to, "subject": subject, "body": body, "html": html or ""})
 
     def last_code(self, to: str | None = None) -> str:
+        """The code from the most recent email that carries one (welcome/notice emails have none)."""
         for mail in reversed(self.sent):
             if to is None or mail["to"] == to:
-                match = re.search(r"\b(\d{6})\b", mail["body"])
-                assert match is not None, "no 6-digit code in the email"
-                return match.group(1)
-        raise AssertionError("no email sent")
+                match = re.search(r"^\s{4}(\d{6})$", mail["body"], re.MULTILINE)
+                if match is not None:
+                    return match.group(1)
+        raise AssertionError("no email with a code was sent")
+
+    def subjects(self, to: str | None = None) -> list[str]:
+        return [m["subject"] for m in self.sent if to is None or m["to"] == to]
 
 
 @pytest.fixture

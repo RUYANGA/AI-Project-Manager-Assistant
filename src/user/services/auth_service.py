@@ -24,6 +24,13 @@ from src.core.security import (
     utcnow,
     verify_password,
 )
+from src.user.emails import (
+    EmailContent,
+    password_changed_email,
+    password_reset_code_email,
+    verification_code_email,
+    welcome_email,
+)
 from src.user.exceptions import EmailAlreadyRegisteredError, EmailNotVerifiedError, InvalidOTPError
 from src.user.interfaces import EmailSender, UserRepositoryInterface
 from src.user.models import OTPCode, OTPPurpose, User
@@ -76,7 +83,9 @@ class AuthService:
             return user
         self._consume_otp(user, OTPPurpose.VERIFY_EMAIL, code)
         user.is_verified = True
-        return self.repo.save(user)
+        user = self.repo.save(user)
+        self._deliver(user, welcome_email(app_name=self.settings.app_name, full_name=user.full_name))
+        return user
 
     def resend_otp(self, email: str, purpose: OTPPurpose) -> None:
         """Silently does nothing when there is nothing to send, so emails cannot be probed."""
@@ -157,6 +166,7 @@ class AuthService:
         user.failed_login_attempts = 0
         user.locked_until = None
         self.repo.save(user)
+        self._notify_password_changed(user)
         logger.info("User %s reset their password", user.id)
 
     def change_password(self, user: User, current_password: str, new_password: str) -> TokenResponse:
@@ -167,6 +177,7 @@ class AuthService:
         user.hashed_password = hash_password(new_password)
         user.token_version += 1  # other sessions are signed out; this one gets fresh tokens
         self.repo.save(user)
+        self._notify_password_changed(user)
         return self._issue_tokens(user)
 
     def update_profile(self, user: User, full_name: str) -> User:
@@ -217,17 +228,24 @@ class AuthService:
             ),
             now,
         )
-        if purpose == OTPPurpose.VERIFY_EMAIL:
-            subject = "Verify your email"
-            intro = "Welcome! Use this code to verify your email address:"
-        else:
-            subject = "Reset your password"
-            intro = "Use this code to reset your password:"
-        body = (
-            f"Hello {user.full_name},\n\n{intro}\n\n    {code}\n\n"
-            f"The code expires in {minutes} minutes. If you did not ask for it, you can ignore this email."
+        template = (
+            verification_code_email if purpose == OTPPurpose.VERIFY_EMAIL else password_reset_code_email
         )
-        self.email.send(user.email, subject, body)
+        self._deliver(
+            user,
+            template(app_name=self.settings.app_name, full_name=user.full_name, code=code, minutes=minutes),
+        )
+
+    def _deliver(self, user: User, content: EmailContent) -> None:
+        self.email.send(user.email, content.subject, content.text, html=content.html)
+
+    def _notify_password_changed(self, user: User) -> None:
+        self._deliver(
+            user,
+            password_changed_email(
+                app_name=self.settings.app_name, full_name=user.full_name, changed_at=self._now()
+            ),
+        )
 
     def _consume_otp(self, user: User, purpose: OTPPurpose, code: str) -> None:
         otp = self.repo.latest_otp(user.id, purpose)
