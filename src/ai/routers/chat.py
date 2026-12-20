@@ -1,10 +1,11 @@
 """AI assistant endpoint: natural-language questions answered from the real database."""
 
 import json
+import re
 from collections.abc import Callable, Coroutine
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.routing import APIRoute
 
 from src.ai.dependencies import AssistantDep
@@ -34,6 +35,9 @@ class LenientJSONRoute(APIRoute):
 
 router = APIRouter(prefix="/chat", tags=["AI Assistant"], route_class=LenientJSONRoute)
 
+CONVERSATION_HEADER = "X-Conversation-ID"
+_CONVERSATION_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+
 
 @router.post(
     "",
@@ -52,6 +56,14 @@ def chat(
     assistant: AssistantDep,
     requester: Annotated[Requester | None, Depends(get_requester)],
     directory: Annotated[UserDirectory | None, Depends(get_user_directory)],
+    response: Response,
+    conversation_id: Annotated[
+        str | None,
+        Header(
+            alias=CONVERSATION_HEADER,
+            description="The conversation_id of an earlier answer, to continue that conversation.",
+        ),
+    ] = None,
 ) -> ChatResponse:
     """Ask the assistant anything about your projects.
 
@@ -62,7 +74,16 @@ def chat(
     Members only see their own projects. Administrators see every project and can also
     ask about user accounts (read-only: the assistant never changes an account).
 
+    The assistant remembers the conversation: send the `conversation_id` it returns in
+    the `X-Conversation-ID` header of your next message, so follow-ups such as "set its
+    deadline to tomorrow" are understood. Leave the header out to start a new conversation.
+
     The response includes `tool_calls`: every function the AI ran and what it
     returned, so you can check where each answer came from.
     """
-    return assistant.chat(payload.message, requester, directory)
+    if conversation_id is not None and not _CONVERSATION_ID.fullmatch(conversation_id):
+        conversation_id = None  # malformed: start a new conversation
+    result = assistant.chat(payload.message, requester, directory, conversation_id)
+    if result.conversation_id:
+        response.headers[CONVERSATION_HEADER] = result.conversation_id
+    return result

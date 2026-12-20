@@ -24,3 +24,7 @@ class ChatResponse(BaseModel):
     answer: str
     tool_calls: list[ToolCallRecord]
     model: str
+    conversation_id: str = Field(
+        default="",
+        description="Send it back in the X-Conversation-ID header to continue this conversation.",
+    )

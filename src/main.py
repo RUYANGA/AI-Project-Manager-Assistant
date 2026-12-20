@@ -44,7 +44,7 @@ def create_app() -> FastAPI:
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=[REQUEST_ID_HEADER],
+        expose_headers=[REQUEST_ID_HEADER, "X-Conversation-ID", "Retry-After"],
     )
     app.add_middleware(RequestIDMiddleware)  # outermost: every response gets an X-Request-ID
     register_exception_handlers(app)

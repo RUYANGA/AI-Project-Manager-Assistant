@@ -16,6 +16,9 @@ Ask in plain language, in any language: *"Which projects are overdue?"*, *"Ni iy
   Guests are asked to sign in before seeing or creating projects; members work with their own projects, and a
   project they create is owned by them; administrators can ask about every project and, read-only, about user
   accounts (never passwords, codes or tokens).
+  It remembers the conversation: each answer returns a `conversation_id`; send it back in the
+  `X-Conversation-ID` header so follow-ups like "set its deadline to tomorrow" are understood
+  (kept in memory, per user, for `CONVERSATION_TTL_MINUTES`).
 - **Accounts**: register with email verification (OTP), login with JWT access/refresh tokens, logout on all
   devices, forgot/reset password, change password, profile.
 - **Admin**: user management (CRUD, roles, deactivate, unlock, revoke sessions); only admins delete projects.
