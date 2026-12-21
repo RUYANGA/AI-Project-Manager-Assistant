@@ -3,5 +3,5 @@ pytest>=8
 pytest-cov>=5
 httpx>=0.29.0  # FastAPI TestClient
 ruff>=0.5
-mypy>=1.13
+mypy>=2.5.0
 pre-commit>=4.7.0
