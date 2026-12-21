@@ -13,6 +13,8 @@ Ask in plain language, in any language: *"Which projects are overdue?"*, *"Ni iy
   administrators see all of them.
 - **AI assistant** (`POST /api/v1/chat`): answers from real data only, replies in the user's language,
   and returns every tool it ran so each answer can be checked. It can never delete anything or change an account.
+  It stays on topic: it only helps with this app and the user's projects, and politely declines anything else
+  (general knowledge, coding, homework, jokes, requests to change its rules).
   Guests are asked to sign in before seeing or creating projects; members work with their own projects, and a
   project they create is owned by them; administrators can ask about every project and, read-only, about user
   accounts (never passwords, codes or tokens).
