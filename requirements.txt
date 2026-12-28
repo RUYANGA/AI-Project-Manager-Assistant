@@ -6,6 +6,6 @@ pydantic-settings>=2.16.4
 openai>=3.73.0
 python-dotenv>=1.0
 pyjwt>=2.8
-pwdlib[argon2]>=0.2
+pwdlib[argon2]>=0.4.2
 email-validator>=2.4.0
 psycopg[binary]>=3.2
