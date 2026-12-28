@@ -8,4 +8,4 @@ python-dotenv>=1.0
 pyjwt>=2.8
 pwdlib[argon2]>=0.2
 email-validator>=2.4.0
-psycopg[binary]>=3.2
+psycopg[binary]>=3.3.11
