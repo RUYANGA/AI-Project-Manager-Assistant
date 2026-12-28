@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---------------------------------------------------------------- stage 1: build dependencies
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
@@ -17,7 +17,7 @@ RUN pip install -r requirements.txt \
  && pip uninstall -y pip setuptools wheel
 
 # ---------------------------------------------------------------- stage 2: runtime
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 LABEL org.opencontainers.image.title="AI Project Manager Assistant" \
       org.opencontainers.image.description="FastAPI project manager assistant using LLM tool calling"
